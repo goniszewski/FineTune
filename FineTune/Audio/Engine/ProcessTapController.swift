@@ -381,7 +381,7 @@ final class ProcessTapController: ProcessTapControlling {
         let description = buildAggregateDescription(
             outputUIDs: targetDeviceUIDs,
             tapUUID: tapDesc.uuid,
-            name: "FineTune-\(app.id)"
+            name: "\(AppIdentity.aggregateDevicePrefix)\(app.id)"
         )
 
         var err: OSStatus
@@ -728,7 +728,7 @@ final class ProcessTapController: ProcessTapControlling {
         let description = buildAggregateDescription(
             outputUIDs: outputUIDs,
             tapUUID: tapDesc.uuid,
-            name: "FineTune-\(app.id)-secondary"
+            name: "\(AppIdentity.aggregateDevicePrefix)\(app.id)-secondary"
         )
 
         var err: OSStatus
@@ -922,7 +922,7 @@ final class ProcessTapController: ProcessTapControlling {
         let description = buildAggregateDescription(
             outputUIDs: outputUIDs,
             tapUUID: newTapDesc.uuid,
-            name: "FineTune-\(app.id)"
+            name: "\(AppIdentity.aggregateDevicePrefix)\(app.id)"
         )
 
         var err: OSStatus

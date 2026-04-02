@@ -8,6 +8,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BUILD_DIR="$PROJECT_DIR/build"
+APP_NAME="FineTune by Goniszewski"
 
 echo "==> Cleaning build directory..."
 rm -rf "$BUILD_DIR"
@@ -31,7 +32,7 @@ echo "==> Creating DMG..."
 # - App icon composited onto disk icon
 # - "Drag to Applications" layout
 # - Code signing
-npx create-dmg "$BUILD_DIR/FineTune.app" "$BUILD_DIR" --overwrite
+npx create-dmg "$BUILD_DIR/$APP_NAME.app" "$BUILD_DIR" --overwrite
 
 echo "==> Done!"
 echo "DMG created at: $BUILD_DIR/"

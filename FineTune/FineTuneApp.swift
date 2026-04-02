@@ -5,7 +5,18 @@ import FluidMenuBarExtra
 import AppKit
 import os
 
-private let logger = Logger(subsystem: "com.finetuneapp.FineTune", category: "App")
+enum AppIdentity {
+    static let bundleIdentifier = Bundle.main.bundleIdentifier ?? "io.github.goniszewski.FineTuneByGoniszewski"
+    static let displayName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+        ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
+        ?? "FineTune by Goniszewski"
+    static let aggregateDevicePrefix = displayName.replacingOccurrences(of: " ", with: "") + "-"
+    static let applicationSupportDirectoryName = bundleIdentifier
+    static let urlScheme = (((Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])?.first?["CFBundleURLSchemes"] as? [String])?.first)
+        ?? "finetune-goniszewski"
+}
+
+private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "App")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -49,11 +60,11 @@ struct FineTuneApp: App {
 
     var body: some Scene {
         // Use dual scenes with captured icon names - only one is visible based on icon type
-        FluidMenuBarExtra("FineTune", systemImage: launchSystemImageName ?? "speaker.wave.2", isInserted: systemIconBinding) {
+        FluidMenuBarExtra(AppIdentity.displayName, systemImage: launchSystemImageName ?? "speaker.wave.2", isInserted: systemIconBinding) {
             menuBarContent
         }
 
-        FluidMenuBarExtra("FineTune", image: launchAssetImageName ?? "MenuBarIcon", isInserted: assetIconBinding) {
+        FluidMenuBarExtra(AppIdentity.displayName, image: launchAssetImageName ?? "MenuBarIcon", isInserted: assetIconBinding) {
             menuBarContent
         }
         .commands {

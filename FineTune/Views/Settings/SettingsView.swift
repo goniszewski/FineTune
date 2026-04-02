@@ -296,13 +296,17 @@ struct SettingsView: View {
         let yearText = startYear == currentYear ? "\(startYear)" : "\(startYear)-\(currentYear)"
 
         return HStack(spacing: DesignTokens.Spacing.xs) {
-            Link(destination: URL(string: "https://github.com/ronitsingh10/FineTune")!) {
-                Text("\(Image(systemName: "star")) Star on GitHub")
+            Link(destination: URL(string: "https://github.com/goniszewski/FineTune")!) {
+                Text("\(Image(systemName: "star")) Fork on GitHub")
             }
 
             Text("·")
 
-            Text("Copyright © \(yearText) Ronit Singh")
+            Text("Modified fork by Goniszewski")
+
+            Text("·")
+
+            Text("Original copyright © \(yearText) Ronit Singh")
         }
         .font(DesignTokens.Typography.caption)
         .foregroundStyle(DesignTokens.Colors.textTertiary)

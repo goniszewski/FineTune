@@ -1,8 +1,10 @@
 <img src="assets/icon.png" width="170" height="170" alt="FineTune app icon" align="left"/>
 
-<h3>FineTune</h3>
+<h3>FineTune by Goniszewski</h3>
 
-Control the volume of every app independently, boost quiet ones up to 4x, route audio to different speakers, and shape your sound with EQ and headphone correction. Lives in your menu bar. Free and open-source.
+Modified fork of FineTune for personal use and ongoing development. Control the volume of every app independently, boost quiet ones up to 4x, route audio to different speakers, and shape your sound with EQ and headphone correction. Lives in your menu bar. Free and open-source.
+
+> This repository contains a modified version of the original FineTune project by Ronit Singh, distributed under the terms of the GNU GPL v3. Changes in this fork are maintained separately and are identified as "FineTune by Goniszewski" to avoid confusion with the upstream app.
 
 <a href="https://github.com/ronitsingh10/FineTune/releases/download/v1.4.1/FineTune-1.4.1.dmg"><img src="assets/download-badge.svg" alt="Download for macOS" height="48"/></a>
 
@@ -95,6 +97,28 @@ cd FineTune
 open FineTune.xcodeproj
 ```
 
+### Local Fork Install
+
+If you are maintaining a personal fork without Apple Developer distribution signing, use the local installer script instead of the release workflow:
+
+```bash
+./scripts/install-local.sh
+```
+
+This will:
+
+- build `FineTune by Goniszewski.app` locally with signing disabled
+- replace `/Applications/FineTune by Goniszewski.app`
+- relaunch the app after installation
+
+Useful options:
+
+```bash
+./scripts/install-local.sh --debug
+./scripts/install-local.sh --no-launch
+./scripts/install-local.sh --target-dir "$HOME/Applications"
+```
+
 ## Requirements
 
 - macOS 15.0 (Sequoia) or later
@@ -103,3 +127,5 @@ open FineTune.xcodeproj
 ## License
 
 [GPL v3](LICENSE)
+
+This fork remains licensed under GPL v3. If you distribute builds of this modified version, keep the license text, preserve attribution, and make the corresponding source for your modified version available under GPL v3.
