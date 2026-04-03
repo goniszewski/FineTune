@@ -59,8 +59,24 @@ struct AppSettings: Codable, Equatable {
     // Input Device Lock
     var lockInputDevice: Bool = true          // Prevent auto-switching input device
 
+    // Device Volume
+    var softwareDeviceVolumeEnabled: Bool = false  // Software volume for unsupported output devices (opt-in)
+
     // Notifications
     var showDeviceDisconnectAlerts: Bool = true
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        menuBarIconStyle = try c.decodeIfPresent(MenuBarIconStyle.self, forKey: .menuBarIconStyle) ?? .default
+        defaultNewAppVolume = try c.decodeIfPresent(Float.self, forKey: .defaultNewAppVolume) ?? 1.0
+        superVolumeKeysEnabled = try c.decodeIfPresent(Bool.self, forKey: .superVolumeKeysEnabled) ?? false
+        lockInputDevice = try c.decodeIfPresent(Bool.self, forKey: .lockInputDevice) ?? true
+        softwareDeviceVolumeEnabled = try c.decodeIfPresent(Bool.self, forKey: .softwareDeviceVolumeEnabled) ?? false
+        showDeviceDisconnectAlerts = try c.decodeIfPresent(Bool.self, forKey: .showDeviceDisconnectAlerts) ?? true
+    }
 }
 
 // MARK: - Settings Manager
@@ -74,7 +90,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "FineTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 9
+        var version: Int = 10
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted
@@ -96,6 +112,11 @@ final class SettingsManager {
         var ddcMuteStates: [String: Bool] = [:]   // device UID → software mute state
         var ddcSavedVolumes: [String: Int] = [:]  // device UID → volume before mute
 
+        // Software-backed output volumes for devices without native volume control
+        var softwareDeviceVolumes: [String: Float] = [:]      // device UID → visible volume (0.0-1.0)
+        var softwareDeviceMuteStates: [String: Bool] = [:]    // device UID → software mute state
+        var softwareDeviceSavedVolumes: [String: Float] = [:] // device UID → volume before mute
+
         // Device priority (ordered device UIDs, highest priority first)
         var outputDevicePriority: [String] = []
         var inputDevicePriority: [String] = []
@@ -105,17 +126,20 @@ final class SettingsManager {
         var favoriteAutoEQProfiles: Set<String> = []  // profile IDs
         var autoEQPreampEnabled: Bool = true  // Use profile preamp vs bypass (rely on limiter)
 
-        // Per-device software volume (for DACs without hardware volume control)
+        // Legacy per-device software volume storage kept for migration compatibility.
         var deviceSoftwareVolumes: [String: Float] = [:]  // deviceUID → software gain (0.0–1.0)
         var deviceSoftwareMutes: [String: Bool] = [:]     // deviceUID → software mute
         var deviceSoftwareVolumeOverrides: [String: Bool] = [:]  // deviceUID → explicit software-volume on/off
         var outputDeviceNames: [String: String] = [:]  // deviceUID → last seen display name
 
+        // User-created EQ presets (named EQ curves)
+        var userEQPresets: [UserEQPreset] = []
+
         init() {}
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 9
+            version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 10
             appVolumes = (try c.decodeIfPresent([String: Float].self, forKey: .appVolumes) ?? [:])
                 .filter { $0.value.isFinite && $0.value >= 0 }
                 .mapValues { min($0, 1.0) }  // Clamp old volumes > 1.0 (boost is now per-app)
@@ -141,6 +165,13 @@ final class SettingsManager {
             ddcVolumes = try c.decodeIfPresent([String: Int].self, forKey: .ddcVolumes) ?? [:]
             ddcMuteStates = try c.decodeIfPresent([String: Bool].self, forKey: .ddcMuteStates) ?? [:]
             ddcSavedVolumes = try c.decodeIfPresent([String: Int].self, forKey: .ddcSavedVolumes) ?? [:]
+            softwareDeviceVolumes = (try c.decodeIfPresent([String: Float].self, forKey: .softwareDeviceVolumes) ?? [:])
+                .filter { $0.value.isFinite && $0.value >= 0 }
+                .mapValues { min($0, 1.0) }
+            softwareDeviceMuteStates = try c.decodeIfPresent([String: Bool].self, forKey: .softwareDeviceMuteStates) ?? [:]
+            softwareDeviceSavedVolumes = (try c.decodeIfPresent([String: Float].self, forKey: .softwareDeviceSavedVolumes) ?? [:])
+                .filter { $0.value.isFinite && $0.value >= 0 }
+                .mapValues { min($0, 1.0) }
             outputDevicePriority = try c.decodeIfPresent([String].self, forKey: .outputDevicePriority) ?? []
             inputDevicePriority = try c.decodeIfPresent([String].self, forKey: .inputDevicePriority) ?? []
             deviceAutoEQ = try c.decodeIfPresent([String: AutoEQSelection].self, forKey: .deviceAutoEQ) ?? [:]
@@ -152,6 +183,7 @@ final class SettingsManager {
             deviceSoftwareMutes = try c.decodeIfPresent([String: Bool].self, forKey: .deviceSoftwareMutes) ?? [:]
             deviceSoftwareVolumeOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .deviceSoftwareVolumeOverrides) ?? [:]
             outputDeviceNames = try c.decodeIfPresent([String: String].self, forKey: .outputDeviceNames) ?? [:]
+            userEQPresets = try c.decodeIfPresent([UserEQPreset].self, forKey: .userEQPresets) ?? []
         }
     }
 
@@ -363,6 +395,35 @@ final class SettingsManager {
         scheduleSave()
     }
 
+    // MARK: - Software Output Device Volume
+
+    func getSoftwareDeviceVolume(for deviceUID: String) -> Float? {
+        settings.softwareDeviceVolumes[deviceUID]
+    }
+
+    func setSoftwareDeviceVolume(for deviceUID: String, to volume: Float) {
+        settings.softwareDeviceVolumes[deviceUID] = normalizedDeviceVolume(volume)
+        scheduleSave()
+    }
+
+    func getSoftwareDeviceMuteState(for deviceUID: String) -> Bool {
+        settings.softwareDeviceMuteStates[deviceUID] ?? false
+    }
+
+    func setSoftwareDeviceMuteState(for deviceUID: String, to muted: Bool) {
+        settings.softwareDeviceMuteStates[deviceUID] = muted
+        scheduleSave()
+    }
+
+    func getSoftwareDeviceSavedVolume(for deviceUID: String) -> Float? {
+        settings.softwareDeviceSavedVolumes[deviceUID]
+    }
+
+    func setSoftwareDeviceSavedVolume(for deviceUID: String, to volume: Float) {
+        settings.softwareDeviceSavedVolumes[deviceUID] = normalizedDeviceVolume(volume)
+        scheduleSave()
+    }
+
     // MARK: - Device Priority
 
     var devicePriorityOrder: [String] {
@@ -395,6 +456,8 @@ final class SettingsManager {
         var seen = Set(ordered)
 
         let extras = Set(settings.outputDeviceNames.keys)
+            .union(settings.softwareDeviceVolumes.keys)
+            .union(settings.softwareDeviceMuteStates.keys)
             .union(settings.deviceSoftwareVolumes.keys)
             .union(settings.deviceSoftwareMutes.keys)
             .union(settings.deviceSoftwareVolumeOverrides.keys)
@@ -588,30 +651,37 @@ final class SettingsManager {
 
     /// Returns the software volume for a device (default 1.0 = unity gain).
     func getSoftwareVolume(for deviceUID: String) -> Float {
-        settings.deviceSoftwareVolumes[deviceUID] ?? 1.0
+        settings.softwareDeviceVolumes[deviceUID]
+            ?? settings.deviceSoftwareVolumes[deviceUID]
+            ?? 1.0
     }
 
     func setSoftwareVolume(for deviceUID: String, to volume: Float) {
-        settings.deviceSoftwareVolumes[deviceUID] = max(0, min(1, volume))
+        let normalized = normalizedDeviceVolume(volume)
+        settings.softwareDeviceVolumes[deviceUID] = normalized
+        settings.deviceSoftwareVolumes[deviceUID] = normalized
         scheduleSave()
     }
 
     func hasStoredSoftwareVolume(for deviceUID: String) -> Bool {
-        settings.deviceSoftwareVolumes[deviceUID] != nil
+        settings.softwareDeviceVolumes[deviceUID] != nil || settings.deviceSoftwareVolumes[deviceUID] != nil
     }
 
     /// Returns whether software mute is active for a device.
     func getSoftwareMute(for deviceUID: String) -> Bool {
-        settings.deviceSoftwareMutes[deviceUID] ?? false
+        settings.softwareDeviceMuteStates[deviceUID]
+            ?? settings.deviceSoftwareMutes[deviceUID]
+            ?? false
     }
 
     func setSoftwareMute(for deviceUID: String, to muted: Bool) {
+        settings.softwareDeviceMuteStates[deviceUID] = muted
         settings.deviceSoftwareMutes[deviceUID] = muted
         scheduleSave()
     }
 
     func hasStoredSoftwareMute(for deviceUID: String) -> Bool {
-        settings.deviceSoftwareMutes[deviceUID] != nil
+        settings.softwareDeviceMuteStates[deviceUID] != nil || settings.deviceSoftwareMutes[deviceUID] != nil
     }
 
     func getSoftwareVolumeOverride(for deviceUID: String) -> Bool? {
@@ -620,6 +690,36 @@ final class SettingsManager {
 
     func setSoftwareVolumeOverride(for deviceUID: String, to enabled: Bool?) {
         settings.deviceSoftwareVolumeOverrides[deviceUID] = enabled
+        scheduleSave()
+    }
+
+    // MARK: - User EQ Presets
+
+    /// Returns all user-created EQ presets, ordered by creation date (newest first).
+    func getUserPresets() -> [UserEQPreset] {
+        settings.userEQPresets.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Creates a new user EQ preset with the given name and band gains.
+    /// Returns the created preset.
+    @discardableResult
+    func createUserPreset(name: String, settings eqSettings: EQSettings) -> UserEQPreset {
+        let preset = UserEQPreset(name: name, settings: eqSettings)
+        settings.userEQPresets.append(preset)
+        scheduleSave()
+        return preset
+    }
+
+    /// Renames an existing user preset. No-op if the preset ID is not found.
+    func updateUserPreset(id: UUID, name: String) {
+        guard let index = settings.userEQPresets.firstIndex(where: { $0.id == id }) else { return }
+        settings.userEQPresets[index].name = name
+        scheduleSave()
+    }
+
+    /// Deletes a user preset by ID. No-op if the preset ID is not found.
+    func deleteUserPreset(id: UUID) {
+        settings.userEQPresets.removeAll { $0.id == id }
         scheduleSave()
     }
 
@@ -677,6 +777,9 @@ final class SettingsManager {
         settings.ddcVolumes.removeAll()
         settings.ddcMuteStates.removeAll()
         settings.ddcSavedVolumes.removeAll()
+        settings.softwareDeviceVolumes.removeAll()
+        settings.softwareDeviceMuteStates.removeAll()
+        settings.softwareDeviceSavedVolumes.removeAll()
         settings.outputDevicePriority.removeAll()
         settings.inputDevicePriority.removeAll()
         settings.autoEQPreampEnabled = true
@@ -688,6 +791,7 @@ final class SettingsManager {
         settings.deviceSoftwareMutes.removeAll()
         settings.deviceSoftwareVolumeOverrides.removeAll()
         settings.outputDeviceNames.removeAll()
+        settings.userEQPresets.removeAll()
 
         // Also unregister from launch at login
         try? SMAppService.mainApp.unregister()
@@ -757,5 +861,10 @@ final class SettingsManager {
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
+    }
+
+    private func normalizedDeviceVolume(_ volume: Float) -> Float {
+        guard volume.isFinite else { return 1.0 }
+        return max(0.0, min(1.0, volume))
     }
 }
